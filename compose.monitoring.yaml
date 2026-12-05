@@ -6,6 +6,7 @@ services:
     command: ["python", "-m", "src.observability.metrics"]
     environment:
       DATABASE_URL: postgresql://citiflow:citiflow-local@db/citiflow
+      METRICS_BIND_HOST: 0.0.0.0
     depends_on:
       db:
         condition: service_healthy

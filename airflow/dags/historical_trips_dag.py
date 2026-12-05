@@ -1,3 +1,5 @@
+"""Airflow DAG for ingesting trips and publishing historical aggregates."""
+
 from citiflow_workflows import command_dag
 
 dag = command_dag(

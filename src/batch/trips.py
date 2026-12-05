@@ -11,13 +11,16 @@ from tempfile import NamedTemporaryFile, TemporaryFile
 from zipfile import ZipFile
 
 import psycopg
+from psycopg import sql
 from google.cloud import storage
 
 
 FIELDS = ("ride_id", "rideable_type", "started_at", "ended_at",
           "start_station_id", "end_station_id", "member_casual")
-COLUMNS = ("ride_id, rideable_type, started_at_local, ended_at_local, "
-           "start_station_id, end_station_id, member_casual")
+COLUMNS = sql.SQL(", ").join(map(sql.Identifier, (
+    "ride_id", "rideable_type", "started_at_local", "ended_at_local",
+    "start_station_id", "end_station_id", "member_casual",
+)))
 MANIFEST = """
     SELECT rows_read, rows_inserted, rows_rejected FROM bronze.trip_archive
     WHERE bucket = %s AND object_name = %s AND generation = %s
@@ -46,8 +49,8 @@ def load_archive(db, path, identity):
             print("Archive already loaded.", flush=True)
             return
 
-        db.execute(f"CREATE TEMP TABLE staged ON COMMIT DROP AS "
-                   f"SELECT {COLUMNS} FROM silver.trip WITH NO DATA")
+        db.execute(sql.SQL("CREATE TEMP TABLE staged ON COMMIT DROP AS "
+                           "SELECT {columns} FROM silver.trip WITH NO DATA").format(columns=COLUMNS))
         total = rejected = 0
         with ZipFile(path) as archive, TemporaryFile(
             mode="w+t", encoding="utf-8", newline=""
@@ -61,7 +64,7 @@ def load_archive(db, path, identity):
             )
             if not parts:
                 raise ValueError("archive contains no trip CSV")
-            with db.cursor().copy(f"COPY staged ({COLUMNS}) FROM STDIN") as copy:
+            with db.cursor().copy(sql.SQL("COPY staged ({}) FROM STDIN").format(COLUMNS)) as copy:
                 for part in parts:
                     with TextIOWrapper(archive.open(part), encoding="utf-8-sig", newline="") as stream:
                         rows = csv.DictReader(stream)
@@ -86,13 +89,13 @@ def load_archive(db, path, identity):
                 for part, line, ride_id, reason in csv.reader(rejects):
                     copy.write_row((*identity, part, int(line), ride_id or None, reason))
 
-        added = db.execute(f"""
-            INSERT INTO silver.trip ({COLUMNS})
-            SELECT {COLUMNS} FROM staged
+        added = db.execute(sql.SQL("""
+            INSERT INTO silver.trip ({columns})
+            SELECT {columns} FROM staged
             ORDER BY ride_id, started_at_local, ended_at_local, rideable_type,
                      start_station_id, end_station_id, member_casual
             ON CONFLICT (ride_id) DO NOTHING
-        """).rowcount
+        """).format(columns=COLUMNS)).rowcount
         db.execute("""
             INSERT INTO bronze.trip_archive
                 (bucket, object_name, generation, rows_read, rows_inserted, rows_rejected)

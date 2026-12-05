@@ -1,3 +1,5 @@
+"""Airflow DAG for loading weather observations and forecasts."""
+
 from citiflow_workflows import command_dag
 
 dag = command_dag(

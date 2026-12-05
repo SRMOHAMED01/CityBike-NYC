@@ -49,5 +49,6 @@ class MetricsHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with ThreadingHTTPServer(("0.0.0.0", 9091), MetricsHandler) as server:
+    with ThreadingHTTPServer((os.getenv("METRICS_BIND_HOST", "127.0.0.1"), 9091),
+                             MetricsHandler) as server:
         server.serve_forever()

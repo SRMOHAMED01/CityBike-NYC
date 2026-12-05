@@ -3,6 +3,7 @@
 import argparse
 import json
 import shutil
+from datetime import date
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -69,7 +70,8 @@ def write_aggregates(rides, output: Path) -> None:
         aggregate.write.option("header", True).csv(str(output / name))
 
 
-def process(spark: SparkSession, parts: list[str], output: Path) -> dict[str, int]:
+def process(spark: SparkSession, parts: list[str], output: Path,
+            start: date | None = None, end: date | None = None) -> dict[str, int]:
     rides = (
         spark.read.schema(SCHEMA).option("header", True).option("enforceSchema", False)
         .option("mode", "FAILFAST").csv(parts)
@@ -85,7 +87,13 @@ def process(spark: SparkSession, parts: list[str], output: Path) -> dict[str, in
     )
     rides = rides.withColumn("valid", F.coalesce(valid, F.lit(False))).persist()
     try:
-        accepted = rides.where("valid").drop("valid")
+        valid_rides = rides.where("valid")
+        accepted = valid_rides.drop("valid")
+        if start is not None and end is not None:
+            accepted = accepted.where(
+                (F.col("started_at_local") >= F.lit(start))
+                & (F.col("started_at_local") < F.lit(end))
+            )
         # Pick a deterministic winner when the same ride appears in multiple input parts.
         order = Window.partitionBy("ride_id").orderBy(
             *[F.col(column).asc_nulls_last() for column in (*COLUMNS[1:], "source_part")]
@@ -99,7 +107,8 @@ def process(spark: SparkSession, parts: list[str], output: Path) -> dict[str, in
                 .write.partitionBy("year", "month").parquet(str(output / "rides"))
             )
             rides.where("not valid").drop("valid").write.parquet(str(output / "quarantine"))
-            total, valid_count, unique_count = rides.count(), accepted.count(), unique.count()
+            total, valid_count = rides.agg(F.count("*"), F.count_if("valid")).first()
+            accepted_count, unique_count = accepted.count(), unique.count()
             if not unique_count:
                 raise ValueError("The Spark run contains no publishable rides")
             write_aggregates(unique, output)
@@ -107,7 +116,8 @@ def process(spark: SparkSession, parts: list[str], output: Path) -> dict[str, in
                 "rows_read": total,
                 "rows_published": unique_count,
                 "rows_rejected": total - valid_count,
-                "duplicate_ride_ids": valid_count - unique_count,
+                "duplicate_ride_ids": accepted_count - unique_count,
+                "out_of_period": valid_count - accepted_count,
             }
         finally:
             unique.unpersist()
@@ -120,7 +130,14 @@ def main() -> None:
     parser.add_argument("archives", nargs="+", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--master", default="local[2]")
+    parser.add_argument("--start", type=date.fromisoformat, help="Inclusive New York trip start date")
+    parser.add_argument("--end", type=date.fromisoformat, help="Exclusive New York trip start date")
+    parser.add_argument("--shuffle-partitions", type=int, default=8)
     args = parser.parse_args()
+    if (args.start is None) != (args.end is None) or (args.start and args.start >= args.end):
+        parser.error("provide both an inclusive start date and a later exclusive end date")
+    if args.shuffle_partitions < 1:
+        parser.error("shuffle partitions must be positive")
     output = args.output.resolve()
     if output.exists():
         parser.error("choose a new output directory for this run")
@@ -133,11 +150,11 @@ def main() -> None:
         spark = (
             SparkSession.builder.appName("CitiFlow historical benchmark").master(args.master)
             .config("spark.sql.session.timeZone", "America/New_York")
-            .config("spark.sql.shuffle.partitions", "8").getOrCreate()
+            .config("spark.sql.shuffle.partitions", str(args.shuffle_partitions)).getOrCreate()
         )
         candidate = workspace / "candidate"
         try:
-            counts = process(spark, parts, candidate)
+            counts = process(spark, parts, candidate, args.start, args.end)
         finally:
             spark.stop()
         result = {
@@ -145,6 +162,8 @@ def main() -> None:
             "elapsed_seconds": perf_counter() - start,
             "archives": [str(path.resolve()) for path in args.archives],
         }
+        if args.start is not None:
+            result.update(period_start=args.start.isoformat(), period_end_exclusive=args.end.isoformat())
         (candidate / "run.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         # Expose the run only after all partitions, aggregates and the manifest exist.
         candidate.rename(output)

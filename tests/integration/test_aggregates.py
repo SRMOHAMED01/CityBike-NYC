@@ -23,12 +23,20 @@ def test_publish_compact_batch(tmp_path):
         (tmp_path / folder).mkdir()
         (tmp_path / folder / "part-000.csv").write_text(content, encoding="utf-8")
     manifest = tmp_path / "run.json"
-    manifest.write_text(json.dumps({"rows_published": 2}), encoding="utf-8")
+    manifest.write_text(json.dumps({
+        "rows_read": 5, "rows_published": 2, "rows_rejected": 1,
+        "duplicate_ride_ids": 1, "out_of_period": 1, "elapsed_seconds": 0.5,
+    }), encoding="utf-8")
     with psycopg.connect(dsn) as db:
         with db.transaction(force_rollback=True):
             load_aggregates(db, tmp_path)
             assert db.execute("SELECT trips FROM gold.monthly_usage").fetchall() == [(2,)]
             assert db.execute("SELECT trips FROM gold.busiest_routes").fetchall() == [(2,)]
+            assert db.execute("""
+                SELECT rows_read, rows_published, rows_rejected, duplicate_ride_ids,
+                       out_of_period, elapsed_seconds
+                FROM gold.historical_publication_health
+            """).fetchone() == (5, 2, 1, 1, 1, 0.5)
             manifest.write_text(json.dumps({"rows_published": 3}), encoding="utf-8")
             with pytest.raises(ValueError, match="reconciliation"):
                 load_aggregates(db, tmp_path)

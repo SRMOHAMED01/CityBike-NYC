@@ -1,0 +1,36 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'up{job="citiflow", instance="metrics:9091"}'
+        values: '1 1 0 0 0 0 0 1'
+      - series: 'citiflow_gbfs_last_acquired_timestamp_seconds{endpoint="station_status"}'
+        values: '0+30x7'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: CitiFlowMetricsUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: CitiFlowMetricsUnavailable
+        exp_alerts:
+          - exp_labels: {job: citiflow, instance: 'metrics:9091'}
+      - eval_time: 3m30s
+        alertname: CitiFlowMetricsUnavailable
+        exp_alerts: []
+  - interval: 30s
+    input_series:
+      - series: 'citiflow_gbfs_last_acquired_timestamp_seconds{endpoint="station_status"}'
+        values: '0+0x11 360'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CitiFlowStationStatusLate
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: CitiFlowStationStatusLate
+        exp_alerts:
+          - exp_labels: {endpoint: station_status}
+      - eval_time: 6m
+        alertname: CitiFlowStationStatusLate
+        exp_alerts: []

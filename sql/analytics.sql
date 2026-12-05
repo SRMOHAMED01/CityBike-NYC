@@ -50,24 +50,53 @@ active_days AS (
     -- Count zero-trip hours only on days with evidence that the station was active.
     SELECT DISTINCT station_key, hour_local::date AS service_date FROM mapped
 ),
-eligible_hours AS (
-    SELECT station_key, service_date + make_interval(hours => h) AS hour_local
-    FROM active_days CROSS JOIN generate_series(0, 23) AS hour(h)
-    WHERE
-        -- Exclude skipped or repeated local hours because the trip source lacks UTC offsets.
-        ((service_date + make_interval(hours => h)) AT TIME ZONE 'America/New_York')
-            AT TIME ZONE 'America/New_York' = service_date + make_interval(hours => h)
-        AND (((service_date + make_interval(hours => h)) AT TIME ZONE 'America/New_York')
-            - interval '1 hour') AT TIME ZONE 'America/New_York'
-            <> service_date + make_interval(hours => h)
+day_counts AS (
+    SELECT station_key, extract(isodow FROM service_date)::integer AS weekday,
+           count(*) AS days
+    FROM active_days GROUP BY 1, 2
+),
+transition_days AS (
+    SELECT station_key, service_date
+    FROM active_days
+    WHERE ((service_date + 1)::timestamp AT TIME ZONE 'America/New_York')
+        - (service_date::timestamp AT TIME ZONE 'America/New_York') <> interval '24 hours'
+),
+invalid_hours AS (
+    SELECT station_key, local.hour_local
+    FROM transition_days CROSS JOIN generate_series(0, 23) AS hour(h)
+    CROSS JOIN LATERAL (SELECT service_date + make_interval(hours => h) AS hour_local) local
+    -- The CSV source has no UTC offsets for skipped or repeated local hours.
+    WHERE (local.hour_local AT TIME ZONE 'America/New_York')
+              AT TIME ZONE 'America/New_York' <> local.hour_local
+       OR ((local.hour_local AT TIME ZONE 'America/New_York') - interval '1 hour')
+              AT TIME ZONE 'America/New_York' = local.hour_local
+),
+exclusions AS (
+    SELECT station_key, extract(isodow FROM hour_local)::integer AS weekday,
+           extract(hour FROM hour_local)::integer AS hour, count(*) AS excluded
+    FROM invalid_hours GROUP BY 1, 2, 3
+),
+totals AS (
+    SELECT station_key, extract(isodow FROM hour_local)::integer AS weekday,
+           extract(hour FROM hour_local)::integer AS hour,
+           sum(departures) AS departures, sum(arrivals) AS arrivals
+    FROM mapped
+    WHERE NOT EXISTS (
+        SELECT FROM invalid_hours WHERE invalid_hours.station_key = mapped.station_key
+                                   AND invalid_hours.hour_local = mapped.hour_local
+    )
+    GROUP BY 1, 2, 3
+),
+eligible AS (
+    SELECT days.station_key, days.weekday, hour.hour, days.days - coalesce(excluded, 0) AS sample_hours
+    FROM day_counts days CROSS JOIN generate_series(0, 23) AS hour(hour)
+    LEFT JOIN exclusions USING (station_key, weekday, hour)
 )
-SELECT station_key, extract(isodow FROM hour_local)::integer AS weekday,
-       extract(hour FROM hour_local)::integer AS hour,
-       count(*) AS sample_hours,
-       avg(coalesce(departures, 0)) AS departures_per_hour,
-       avg(coalesce(arrivals, 0)) AS arrivals_per_hour
-FROM eligible_hours LEFT JOIN mapped USING (station_key, hour_local)
-GROUP BY 1, 2, 3;
+SELECT station_key, weekday, hour, sample_hours,
+       coalesce(departures, 0)::numeric / sample_hours AS departures_per_hour,
+       coalesce(arrivals, 0)::numeric / sample_hours AS arrivals_per_hour
+FROM eligible LEFT JOIN totals USING (station_key, weekday, hour)
+WHERE sample_hours > 0;
 
 CREATE OR REPLACE VIEW gold.busiest_routes AS
 SELECT start_station_id AS origin_id, end_station_id AS destination_id, count(*) AS trips
@@ -185,6 +214,57 @@ SELECT endpoint, count(*) AS processed_snapshots, max(acquired_at) AS last_acqui
        ) FILTER (WHERE acquired_at >= now() - interval '24 hours')
            AS processing_p95_seconds_24h
 FROM bronze.gbfs_load GROUP BY endpoint;
+
+CREATE OR REPLACE VIEW gold.trip_archive_quality AS
+SELECT bucket, object_name, generation, loaded_at, rows_read, rows_inserted, rows_rejected,
+       rows_read - rows_inserted - rows_rejected AS duplicate_ride_ids,
+       rows_rejected::numeric / nullif(rows_read, 0) AS rejection_rate
+FROM bronze.trip_archive;
+
+CREATE OR REPLACE VIEW gold.historical_publication_health AS
+SELECT loaded_at, rows_read, rows_published, rows_rejected, duplicate_ride_ids,
+       out_of_period, elapsed_seconds,
+       rows_rejected::numeric / nullif(rows_read, 0) AS rejection_rate
+FROM silver.historical_batch;
+
+CREATE OR REPLACE VIEW gold.today_inventory_activity AS
+WITH observations AS (
+    SELECT s.station_id, s.acquired_at, s.bikes, s.last_reported, s.installed AND s.renting AS open,
+           lag(s.acquired_at) OVER w AS previous_at,
+           lag(s.last_reported) OVER w AS previous_reported,
+           lag(s.bikes) OVER w AS previous_bikes,
+           lag(s.installed AND s.renting) OVER w AS previous_open
+    FROM silver.station_status s
+    JOIN silver.station station USING (station_id)
+    JOIN silver.region region USING (region_id)
+    WHERE region.name IN ('NYC District', 'Bronx')
+      AND s.acquired_at >= date_trunc('day', now(), 'America/New_York')
+    WINDOW w AS (PARTITION BY s.station_id ORDER BY s.acquired_at)
+)
+SELECT count(DISTINCT station_id) AS observed_stations, count(*) AS comparable_intervals,
+       sum(greatest(previous_bikes - bikes, 0)) AS net_bike_decreases
+FROM observations
+WHERE open AND previous_open
+  AND acquired_at - previous_at <= interval '3 minutes'
+  AND last_reported BETWEEN acquired_at - interval '3 minutes' AND acquired_at
+  AND previous_reported BETWEEN previous_at - interval '3 minutes' AND previous_at
+  AND previous_reported < last_reported;
+
+CREATE OR REPLACE VIEW gold.seasonal_usage_reference AS
+WITH today AS (
+    SELECT now() AT TIME ZONE 'America/New_York' AS local_now
+), daily AS (
+    SELECT hour_local::date AS day, sum(departures) AS departures
+    FROM intermediate.historical_hour CROSS JOIN today
+    WHERE hour_local::date < local_now::date
+      AND extract(month FROM hour_local) = extract(month FROM local_now)
+      AND extract(isodow FROM hour_local) = extract(isodow FROM local_now)
+      AND extract(hour FROM hour_local) < extract(hour FROM local_now)
+    GROUP BY hour_local::date, local_now
+    HAVING count(DISTINCT hour_local) = extract(hour FROM local_now)
+)
+SELECT count(*) AS comparable_days, avg(departures) AS expected_departures
+FROM daily;
 
 CREATE OR REPLACE VIEW gold.rebalancing AS
 WITH forecast AS (

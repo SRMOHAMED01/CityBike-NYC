@@ -2,16 +2,45 @@
 
 ```mermaid
 flowchart LR
-  GBFS --> Collector[Continuous Python collector] --> Bronze[Raw JSON volume]
-  Bronze --> Silver[PostgreSQL observations and facts]
-  GCS --> Batch[Batch ingestion]
-  Weather[Open-Meteo] --> Batch
-  Batch --> Silver
-  Silver --> Gold[PostgreSQL serving views]
-  Gold --> Dashboard[Streamlit operations board]
+  GCS["Batch 1 · GCS monthly trip ZIPs"] --> TripRaw["Bronze · versioned ZIP"]
+  TripRaw --> Spark["Spark · validate, deduplicate, aggregate"]
+  Spark --> Trips["Silver · Parquet and PostgreSQL trip summaries"]
+  Weather["Batch 2 · Open-Meteo"] --> WeatherRaw["Bronze · raw hourly JSON"]
+  WeatherRaw --> WeatherSilver["Silver · observed and forecast hours, UTC"]
+  GBFS["Stream · Citi Bike GBFS"] --> Collector["Independent TTL-aware collector"]
+  Collector --> LiveRaw["Bronze · raw station JSON"]
+  LiveRaw --> LiveSilver["Silver · replayable PostgreSQL station snapshots"]
+  Trips --> Gold["Gold · PostgreSQL serving views"]
+  WeatherSilver --> Gold
+  LiveSilver --> Gold
+  Gold --> Dashboard["Streamlit · operations, analysis and pipeline health"]
 ```
 
-Implemented first: GBFS collection and replay, live serving views, Streamlit, the existing trip loader and on-demand Open-Meteo ingestion. The target adds Airflow scheduling, Spark with partitioned Parquet, dbt publication and weather-to-trip joins. Terraform and Prometheus/Grafana are separate deployment and observability milestones.
+Airflow can schedule finite jobs and replay. The collector runs continuously on
+its own. dbt builds and checks candidate views before publication. Streamlit
+reads Gold views from PostgreSQL through its read-only role.
+
+## Why the organizer provides history
+
+`gs://dbtaquila-bikeshare-history` supplies completed trips. These records
+provide the baseline for expected station departures, busiest routes, ridership
+trends and electric-bike share. Open-Meteo adds hourly weather so trips can be
+compared across rainy and dry hours. Citi Bike GBFS supplies the current bike
+and dock inventory used to measure observed station outages. The lost-trip
+estimate combines this live evidence with the historical departure baseline.
+
+| Process | Health and data-quality KPIs | Business output |
+| --- | --- | --- |
+| Historical trips | Read, published, rejected, duplicate and out-of-period rows, rejection rate, Spark run time when reported, and NYC station ID match rate | Hourly demand, directional routes, monthly trips and electric share |
+| Weather | Loaded hours by source, time coverage, last import, missing rain values | Rainy/dry comparison joined to historical trips |
+| Live GBFS | Processed snapshots by feed, latest snapshot age, accepted and rejected rows, rejection rate, fresh stations, and publication P95 | Current availability, observed outage duration and inputs to unmet demand |
+
+The Platform Health page distinguishes the detailed ZIP loader manifest from
+the active Spark publication. Rejection rates divide rejected records by input
+records. Duplicates and rows outside the selected period are tracked separately.
+Older Spark publications can lack manifest counters. GBFS P95 measures
+acquisition-to-Silver publication over 24 hours. Snapshot totals count committed
+archives and do not measure all HTTP attempts.
 
 ## Minimum jury demo
 

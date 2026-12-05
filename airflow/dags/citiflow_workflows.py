@@ -25,7 +25,7 @@ def command_dag(dag_id: str, command: str, schedule: str | None = None,
     )
     BashOperator(
         task_id="run",
-        bash_command=command,
+        bash_command='export PATH="/home/airflow/citiflow-task/bin:$PATH"\n' + command,
         cwd=os.environ.get("CITIFLOW_PROJECT_DIR", "/opt/citiflow"),
         env=env,
         append_env=True,

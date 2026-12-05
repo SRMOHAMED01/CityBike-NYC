@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 
 
 TABLES = {
@@ -24,7 +25,17 @@ TABLES = {
 
 
 def load_aggregates(db: psycopg.Connection, dataset: Path) -> None:
-    expected = int(json.loads((dataset / "run.json").read_text(encoding="utf-8"))["rows_published"])
+    manifest = json.loads((dataset / "run.json").read_text(encoding="utf-8"))
+    expected = int(manifest["rows_published"])
+    rows_read = manifest.get("rows_read")
+    rejected = manifest.get("rows_rejected")
+    duplicates = manifest.get("duplicate_ride_ids")
+    outside = manifest.get("out_of_period", 0 if rows_read is not None else None)
+    if rows_read is not None and (
+        rejected is None or duplicates is None or min(rejected, duplicates, outside) < 0
+        or rows_read != expected + rejected + duplicates + outside
+    ):
+        raise ValueError("Spark manifest failed input-count reconciliation")
     with db.transaction():
         db.execute("SELECT pg_advisory_xact_lock(48102941)")
         # DELETE preserves concurrent readers' MVCC snapshots until the replacement commits.
@@ -32,8 +43,12 @@ def load_aggregates(db: psycopg.Connection, dataset: Path) -> None:
             files = sorted((dataset / folder).glob("part-*.csv"))
             if not files:
                 raise ValueError(f"No Spark CSV parts found in {folder}")
-            db.execute(f"DELETE FROM silver.{table}")
-            with db.cursor().copy(f"COPY silver.{table} ({', '.join(columns)}) FROM STDIN") as copy:
+            target = sql.Identifier("silver", table)
+            db.execute(sql.SQL("DELETE FROM {}").format(target))
+            statement = sql.SQL("COPY {} ({}) FROM STDIN").format(
+                target, sql.SQL(", ").join(map(sql.Identifier, columns))
+            )
+            with db.cursor().copy(statement) as copy:
                 for path in files:
                     with path.open(encoding="utf-8", newline="") as stream:
                         records = csv.reader(stream)
@@ -54,10 +69,16 @@ def load_aggregates(db: psycopg.Connection, dataset: Path) -> None:
         if months != (expected, True) or hours != (expected, expected) or routes[0] > expected:
             raise ValueError("Spark aggregates failed trip-count reconciliation")
         db.execute("""
-            INSERT INTO silver.historical_batch (rows_published) VALUES (%s)
+            INSERT INTO silver.historical_batch
+                (rows_published, rows_read, rows_rejected, duplicate_ride_ids, out_of_period,
+                 elapsed_seconds)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (singleton) DO UPDATE
-            SET loaded_at = now(), rows_published = excluded.rows_published
-        """, (expected,))
+            SET loaded_at = now(), rows_published = excluded.rows_published,
+                rows_read = excluded.rows_read, rows_rejected = excluded.rows_rejected,
+                duplicate_ride_ids = excluded.duplicate_ride_ids,
+                out_of_period = excluded.out_of_period, elapsed_seconds = excluded.elapsed_seconds
+        """, (expected, rows_read, rejected, duplicates, outside, manifest.get("elapsed_seconds")))
 
 
 def main() -> None:

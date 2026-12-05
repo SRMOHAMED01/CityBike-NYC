@@ -30,7 +30,8 @@ def main():
         query.update(start_date=args.start, end_date=args.end)
     else:
         query["forecast_days"] = 2
-    with urlopen(f"{base}?{urlencode(query)}", timeout=25) as response:
+    # Both Open-Meteo endpoint URLs are fixed HTTPS constants.
+    with urlopen(f"{base}?{urlencode(query)}", timeout=25) as response:  # nosec B310
         raw = response.read()
     acquired = datetime.now(timezone.utc)
     folder = Path(os.environ.get("WEATHER_BRONZE_DIR", "/data/weather")) / source

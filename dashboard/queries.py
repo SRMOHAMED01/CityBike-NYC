@@ -7,12 +7,13 @@ import psycopg
 import streamlit as st
 
 
-def read_model(query: str) -> pd.DataFrame:
+def read_model(query: str, params: tuple | None = None, *, timeout_seconds: int = 15) -> pd.DataFrame:
     try:
         with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=5) as connection:
             connection.execute("SET TRANSACTION READ ONLY")
-            connection.execute("SET LOCAL statement_timeout = '15s'")
-            result = connection.execute(query)
+            connection.execute("SELECT set_config('statement_timeout', %s, true)",
+                               (f"{timeout_seconds}s",))
+            result = connection.execute(query, params)
             return pd.DataFrame(
                 result.fetchall(), columns=[column.name for column in result.description]
             )

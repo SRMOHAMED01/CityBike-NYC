@@ -10,4 +10,11 @@ jobs:
       - run: docker compose -f compose.yaml -f compose.airflow.yaml -f compose.monitoring.yaml --profile orchestration --profile monitoring config --quiet
       - run: docker compose build collector
       - run: docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration build airflow-scheduler
-      - run: docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler dags list-import-errors --output json
+      - name: Verify all DAGs import
+        run: |
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration up -d --wait airflow-db
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-init
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler dags list-import-errors --output json | jq -e 'type == "array" and length == 0'
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler dags list --output json | jq -e 'map(.dag_id) | sort == ["analytics_dbt_dag","data_health_dag","gbfs_replay_dag","historical_trips_dag","rebalancing_dag","weather_dag"]'
+      - name: Test alert thresholds and recovery
+        run: docker run --rm -v "$PWD/monitoring/prometheus:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.5.0 test rules alerts.test.yml

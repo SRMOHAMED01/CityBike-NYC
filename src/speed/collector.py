@@ -10,9 +10,11 @@ import random
 import signal
 from threading import Event, Thread
 import time
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import psycopg
+from psycopg import sql
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 
@@ -57,9 +59,9 @@ class Status(BaseModel):
 
 
 MODELS = {
-    "system_regions": (Region, "regions", "region", "region_id"),
-    "station_information": (Station, "stations", "station", "station_id"),
-    "station_status": (Status, "stations", "station_status", "station_id, acquired_at"),
+    "system_regions": (Region, "regions", "region", ("region_id",)),
+    "station_information": (Station, "stations", "station", ("station_id",)),
+    "station_status": (Status, "stations", "station_status", ("station_id", "acquired_at")),
 }
 STATUS_COLUMNS = (
     "station_id", "last_reported", "bikes", "docks", "ebikes",
@@ -68,7 +70,12 @@ STATUS_COLUMNS = (
 
 
 def archive(endpoint, url):
-    with urlopen(url, timeout=HTTP_TIMEOUT) as response:
+    if urlsplit(url).scheme != "https":
+        raise ValueError("GBFS endpoints must use HTTPS")
+    # The discovered URL and response URL must both use HTTPS.
+    with urlopen(url, timeout=HTTP_TIMEOUT) as response:  # nosec B310
+        if urlsplit(response.geturl()).scheme != "https":
+            raise ValueError("GBFS response must use HTTPS")
         data = response.read()
     acquired = datetime.now(timezone.utc)
     partition = ROOT / endpoint
@@ -92,16 +99,23 @@ def publish(db, path, payload):
     columns = (*model.model_fields, "acquired_at")
     if model is Status:
         columns = (*STATUS_COLUMNS, "acquired_at")
-    action = "DO NOTHING"
+    action = sql.SQL("DO NOTHING")
     if model is not Status:
         # An archive replay can deliver metadata older than the current station record.
-        assignments = ", ".join(f"{key} = excluded.{key}" for key in columns if key != conflict)
-        action = (
-            f"DO UPDATE SET {assignments} WHERE excluded.acquired_at >= {table}.acquired_at"
+        assignments = sql.SQL(", ").join(
+            sql.SQL("{0} = excluded.{0}").format(sql.Identifier(key))
+            for key in columns if key not in conflict
         )
-    placeholders = ", ".join(["%s"] * len(columns))
-    sql = (f"INSERT INTO silver.{table} ({', '.join(columns)}) VALUES ({placeholders}) "
-           f"ON CONFLICT ({conflict}) {action}")
+        action = sql.SQL(
+            "DO UPDATE SET {} WHERE excluded.acquired_at >= target.acquired_at"
+        ).format(assignments)
+    statement = sql.SQL(
+        "INSERT INTO {} AS target ({}) VALUES ({}) ON CONFLICT ({}) {}"
+    ).format(
+        sql.Identifier("silver", table), sql.SQL(", ").join(map(sql.Identifier, columns)),
+        sql.SQL(", ").join(sql.Placeholder() for _ in columns),
+        sql.SQL(", ").join(map(sql.Identifier, conflict)), action,
+    )
     feed_updated_at = None
     feed_ttl = None
     if isinstance(payload, dict):
@@ -151,7 +165,7 @@ def publish(db, path, payload):
             except (ValidationError, ValueError) as error:
                 rejected.append((identity, ordinal, str(error)[:600]))
         with db.cursor() as cursor:
-            cursor.executemany(sql, valid)
+            cursor.executemany(statement, valid)
             cursor.executemany("INSERT INTO bronze.gbfs_reject VALUES (%s, %s, %s)", rejected)
         db.execute(
             """UPDATE bronze.gbfs_load SET accepted=%s, rejected=%s,

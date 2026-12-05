@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS silver.historical_batch (
     loaded_at timestamptz NOT NULL DEFAULT now(),
     rows_published bigint NOT NULL CHECK (rows_published > 0)
 );
+ALTER TABLE silver.historical_batch
+    ADD COLUMN IF NOT EXISTS rows_read bigint,
+    ADD COLUMN IF NOT EXISTS rows_rejected bigint,
+    ADD COLUMN IF NOT EXISTS duplicate_ride_ids bigint,
+    ADD COLUMN IF NOT EXISTS out_of_period bigint,
+    ADD COLUMN IF NOT EXISTS elapsed_seconds double precision;
 CREATE TABLE IF NOT EXISTS silver.historical_hour (
     source_id text,
     hour_local timestamp NOT NULL,

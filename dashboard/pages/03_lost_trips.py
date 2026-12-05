@@ -17,7 +17,7 @@ hourly = read_model("""
           (now() AT TIME ZONE 'America/New_York')::date
     GROUP BY board.name, summary.station_key
     ORDER BY 7 DESC NULLS LAST
-""")
+""", timeout_seconds=45)
 if hourly.empty:
     st.info("There are no consecutive station observations for today.")
 else:

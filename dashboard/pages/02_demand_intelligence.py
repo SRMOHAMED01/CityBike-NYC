@@ -7,18 +7,21 @@ from queries import read_model
 
 st.title("Demand intelligence")
 show_data_mode()
-demand = read_model("""
-    SELECT demand.*, board.name
-    FROM gold.demand_patterns demand JOIN gold.live_board board
-      ON board.station_id = demand.station_key
-    ORDER BY board.name, weekday, hour
+stations = read_model("""
+    SELECT DISTINCT board.station_id AS station_key, board.name
+    FROM intermediate.station_mapping mapping
+    JOIN gold.live_board board ON board.station_id = mapping.station_key
+    ORDER BY board.name, station_key
 """)
-if demand.empty:
+if stations.empty:
     st.info("Demand profiles require historical rides linked to live station metadata.")
 else:
-    labels = demand.drop_duplicates("station_key").set_index("station_key")["name"]
+    labels = stations.set_index("station_key")["name"]
     station = st.selectbox("Station", labels.index, format_func=labels.__getitem__)
-    selected = demand[demand["station_key"] == station]
+    selected = read_model("""
+        SELECT weekday, hour, departures_per_hour, arrivals_per_hour, sample_hours
+        FROM gold.demand_patterns WHERE station_key = %s ORDER BY weekday, hour
+    """, (station,))
     metric = st.radio("Hourly profile", ["Departures", "Arrivals"], horizontal=True)
     heatmap = selected.pivot(index="weekday", columns="hour", values=f"{metric.lower()}_per_hour")
     heatmap = heatmap.reindex(index=range(1, 8), columns=range(24)).astype(float)

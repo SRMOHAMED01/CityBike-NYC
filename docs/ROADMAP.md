@@ -73,3 +73,21 @@ reconciliation on organizer data and long-running outage tests remain open.
 The pre-push checks reran Ruff, Python compilation, the PostgreSQL SQL
 fixtures, and the Python suite. Six tests passed and the Linux Spark fixture
 was skipped on this Windows host.
+
+## Real-data demo and pipeline health
+
+- The organizer bucket listed 10 ZIPs and allowed a range read. The isolated
+  Compose demo published 6,805,691 March–April trips after excluding 433
+  February rows outside the selected reporting period. April had 3,860,371
+  trips, up 31.07% from March. The two-archive Spark validation reported
+  6,806,124 input rows, zero rejects and zero duplicate ride IDs.
+- The dashboard reports the two batch processes and the continuous GBFS
+  stream separately. The Spark publication transaction reconciles and exposes
+  available manifest counters. The PostgreSQL integration fixture confirms
+  the published counters and rollback on reconciliation failures.
+- All six Streamlit pages passed on the two-month dataset. Loading the demand
+  profile only for the selected station reduced the observed page time from
+  a 15-second statement timeout to 3.4 seconds. Lost Trips completed in
+  16.1 seconds with a 45-second statement limit for that query.
+- Full ten-month coverage, an observed seasonal comparison with today's
+  trip activity, and continuous full-day collection remain to be verified.
