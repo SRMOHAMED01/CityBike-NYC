@@ -1,0 +1,68 @@
+x-airflow: &airflow
+  image: citiflow-airflow-local
+  build:
+    context: .
+    dockerfile: infra/docker/airflow.Dockerfile
+  profiles: ["orchestration"]
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow-local@airflow-db/airflow
+    AIRFLOW__WEBSERVER__SECRET_KEY: "${AIRFLOW_WEBSERVER_SECRET_KEY:-local-development-only}"
+    DATABASE_URL: postgresql://citiflow:citiflow-local@db/citiflow
+    DBT_ENV_SECRET_PASSWORD: citiflow-local
+    DBT_LOG_PATH: /opt/airflow/logs/dbt
+    TRIP_BRONZE_DIR: /opt/airflow/citiflow-data/trips
+    WEATHER_BRONZE_DIR: /opt/airflow/citiflow-data/weather
+  volumes:
+    - bronze:/data:ro
+    - airflow-batch-data:/opt/airflow/citiflow-data
+    - airflow-logs:/opt/airflow/logs
+
+services:
+  airflow-db:
+    image: postgres:17
+    profiles: ["orchestration"]
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow-local
+    volumes:
+      - airflow-database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U airflow -d airflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow
+    command: ["db", "migrate"]
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+
+  airflow-scheduler:
+    <<: *airflow
+    command: ["scheduler"]
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  airflow-web:
+    <<: *airflow
+    command: ["webserver"]
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  airflow-database:
+  airflow-batch-data:
+  airflow-logs:

@@ -1,0 +1,13 @@
+name: Build containers
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f compose.yaml -f compose.airflow.yaml -f compose.monitoring.yaml --profile orchestration --profile monitoring config --quiet
+      - run: docker compose build collector
+      - run: docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration build airflow-scheduler
+      - run: docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler dags list-import-errors --output json

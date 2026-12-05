@@ -1,0 +1,51 @@
+x-app: &app
+  image: citiflow-local
+  build: .
+  environment:
+    DATABASE_URL: postgresql://citiflow:citiflow-local@db/citiflow
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: citiflow
+      POSTGRES_USER: citiflow
+      POSTGRES_PASSWORD: citiflow-local
+      CITIFLOW_DASHBOARD_PASSWORD: ${CITIFLOW_DASHBOARD_PASSWORD:-citiflow-dashboard-local}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./src/batch/trip_schema.sql:/docker-entrypoint-initdb.d/02-trips.sql:ro
+      - ./src/batch/weather_schema.sql:/docker-entrypoint-initdb.d/03-weather.sql:ro
+      - ./sql/analytics.sql:/docker-entrypoint-initdb.d/04-analytics.sql:ro
+      - ./infra/scripts/init-dashboard-role.sh:/docker-entrypoint-initdb.d/05-dashboard-role.sh:ro
+      - ./sql/permissions.sql:/opt/citiflow/permissions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U citiflow -d citiflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  collector:
+    <<: *app
+    command: ["python", "-m", "src.speed.collector"]
+    restart: unless-stopped
+    volumes:
+      - bronze:/data
+  dashboard:
+    <<: *app
+    environment:
+      DATABASE_URL: postgresql://citiflow_dashboard:${CITIFLOW_DASHBOARD_PASSWORD:-citiflow-dashboard-local}@db/citiflow
+    command: ["streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0"]
+    ports:
+      - "127.0.0.1:8501:8501"
+  batch:
+    <<: *app
+    profiles: ["batch"]
+    volumes:
+      - bronze:/data
+    command: ["python", "-m", "src.batch.trips", "--help"]
+volumes:
+  database:
+  bronze:

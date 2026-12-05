@@ -1,0 +1,4 @@
+# Fill in the authorized project and deployment location.
+project_id = ""
+region     = ""
+zone       = ""

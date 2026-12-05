@@ -1,0 +1,9 @@
+﻿name: citiflow
+version: 1.0.0
+config-version: 2
+profile: citiflow
+model-paths: ["models"]
+test-paths: ["tests"]
+models:
+  citiflow:
+    +materialized: view

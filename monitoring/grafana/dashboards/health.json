@@ -1,0 +1,73 @@
+{
+  "uid": "citiflow-health",
+  "title": "CitiFlow platform health",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Source age (seconds)",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "citiflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "time() - citiflow_gbfs_last_acquired_timestamp_seconds",
+          "legendFormat": "{{endpoint}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Accepted rows per minute",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "citiflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(citiflow_gbfs_accepted_rows_total[5m]) * 60",
+          "legendFormat": "{{endpoint}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Rejected rows per minute",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "citiflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(citiflow_gbfs_rejected_rows_total[5m]) * 60",
+          "legendFormat": "{{endpoint}}"
+        }
+      ]
+    }
+  ]
+}

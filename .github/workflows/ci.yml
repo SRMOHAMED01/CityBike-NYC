@@ -1,0 +1,29 @@
+name: Validate local stack
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install ruff==0.11.13 pytest
+      - run: python -m ruff check src dashboard airflow tests benchmarks
+      - run: python -m pytest -q tests/unit
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose up -d --wait db
+      - run: docker compose exec -T db psql -v ON_ERROR_STOP=1 -U citiflow -d citiflow < tests/live_board.sql
+      - run: docker compose exec -T db psql -v ON_ERROR_STOP=1 -U citiflow -d citiflow < tests/analytics.sql
+      - run: docker compose build collector
+      - run: docker compose run --rm --no-deps collector python -m compileall -q src dashboard
+      - if: always()
+        run: docker compose logs

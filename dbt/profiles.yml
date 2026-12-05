@@ -1,0 +1,12 @@
+﻿citiflow:
+  target: candidate
+  outputs:
+    candidate:
+      type: postgres
+      host: "{{ env_var('DBT_HOST', 'db') }}"
+      port: "{{ env_var('DBT_PORT', '5432') | int }}"
+      user: "{{ env_var('DBT_USER', 'citiflow') }}"
+      password: "{{ env_var('DBT_ENV_SECRET_PASSWORD') }}"
+      dbname: "{{ env_var('DBT_DATABASE', 'citiflow') }}"
+      schema: "{{ env_var('DBT_SCHEMA', 'gold_candidate') }}"
+      threads: 2

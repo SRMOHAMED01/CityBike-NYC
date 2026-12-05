@@ -1,0 +1,6 @@
+psycopg[binary]==3.2.12
+pydantic>=2.10,<3
+google-cloud-storage==3.17.3
+python-dotenv>=1,<2
+streamlit>=1.40,<2
+plotly>=5.24,<7

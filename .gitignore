@@ -1,0 +1,29 @@
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+gcs-key*.json
+key.json
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+data/
+
+# dbt and local runtime outputs
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+dbt/.user.yml
+logs/
+spark-warehouse/
+
+# Terraform local configuration and state
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan

@@ -1,0 +1,4 @@
+services:
+  dashboard:
+    environment:
+      CITIFLOW_DEMO: "1"

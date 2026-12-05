@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 30s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: citiflow
+    static_configs:
+      - targets: ["metrics:9091"]

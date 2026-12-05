@@ -1,0 +1,13 @@
+version: 2
+sources:
+  - name: operational_gold
+    schema: gold
+    tables:
+      - name: live_board
+      - name: demand_patterns
+      - name: busiest_routes
+      - name: weather_impact
+      - name: lost_trips
+      - name: monthly_usage
+      - name: rebalancing
+      - name: platform_health

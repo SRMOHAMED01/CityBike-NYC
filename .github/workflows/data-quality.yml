@@ -1,0 +1,49 @@
+name: Test analytical data quality
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://citiflow:fixture-only@localhost:5432/postgres
+      CITIFLOW_TEST_DATABASE_URL: postgresql://citiflow:fixture-only@localhost:5432/postgres
+      DBT_HOST: localhost
+      DBT_DATABASE: postgres
+      DBT_ENV_SECRET_PASSWORD: fixture-only
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: citiflow
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U citiflow"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt dbt-postgres pytest
+      - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/schema.sql -f src/batch/trip_schema.sql -f src/batch/weather_schema.sql -f sql/analytics.sql -f tests/live_board.sql -f tests/analytics.sql
+      - run: python -m pytest -q tests/integration
+      - run: python -m src.serving.dbt_runner
+  spark-fixture:
+    runs-on: ubuntu-latest
+    env:
+      CITIFLOW_SPARK_TEST: '1'
+      SPARK_LOCAL_IP: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pip install pytest pyspark==4.0.1
+      - run: python -m pytest -q tests/unit/test_spark_batch.py
