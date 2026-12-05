@@ -7,6 +7,8 @@ services:
     environment:
       DATABASE_URL: postgresql://citiflow:citiflow-local@db/citiflow
       METRICS_BIND_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:9091:9091"
     depends_on:
       db:
         condition: service_healthy

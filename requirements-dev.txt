@@ -1,3 +1,4 @@
+dbt-core==1.12.8
 dbt-postgres>=1.9,<2
 pytest>=8,<9
 pyspark==4.0.1

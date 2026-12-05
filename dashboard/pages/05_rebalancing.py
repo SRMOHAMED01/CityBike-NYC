@@ -12,4 +12,7 @@ moves = read_model("SELECT * FROM gold.rebalancing ORDER BY bikes_to_move DESC, 
 if moves.empty:
     st.info("No nearby mutually matched stations meet the current transfer rules.")
 else:
+    transfers, bikes = st.columns(2)
+    transfers.metric("Suggested transfers", len(moves))
+    bikes.metric("Bikes to move", int(moves["bikes_to_move"].sum()))
     st.dataframe(moves, hide_index=True)

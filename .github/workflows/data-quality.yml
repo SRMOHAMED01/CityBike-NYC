@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt dbt-postgres pytest
+      - run: pip install -r requirements.txt dbt-core==1.12.8 'dbt-postgres>=1.9,<2' pytest
       - run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f sql/schema.sql -f src/batch/trip_schema.sql -f src/batch/weather_schema.sql -f sql/analytics.sql -f tests/live_board.sql -f tests/analytics.sql
       - run: python -m pytest -q tests/integration
       - run: python -m src.serving.dbt_runner

@@ -21,7 +21,6 @@ hourly = read_model("""
 if hourly.empty:
     st.info("There are no consecutive station observations for today.")
 else:
-    totals = hourly.select_dtypes("number").sum(min_count=1)
     # PostgreSQL numeric columns can arrive as Python Decimal objects.
     estimate = hourly["estimated_lost_trips"].dropna()
     empty = hourly["empty_minutes"].sum()
@@ -31,5 +30,6 @@ else:
     metrics[1].metric("Observation coverage", f"{hourly['observed_minutes'].sum() / monitored:.1%}")
     metrics[2].metric("Empty minutes with profile",
                       f"{hourly['profiled_empty_minutes'].sum() / empty:.1%}" if empty else "N/A")
+    st.caption("Coverage targets are 95% for observation time and 95% for empty minutes with a demand profile.")
     st.dataframe(hourly, hide_index=True)
     st.caption("Coverage spans each station's first to last observation. Estimates exclude outages with no demand profile.")

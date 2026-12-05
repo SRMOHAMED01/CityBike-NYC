@@ -91,3 +91,43 @@ was skipped on this Windows host.
   16.1 seconds with a 45-second statement limit for that query.
 - Full ten-month coverage, an observed seasonal comparison with today's
   trip activity, and continuous full-day collection remain to be verified.
+
+## Reliability and usage follow-up
+
+- The Airflow task image now pins dbt Core to the latest stable version observed
+  during validation and runs `pip check` during the image build. CI also checks
+  task imports, dbt project parsing and all DAG imports; the latest local clean
+  build and DAG parse passed. This does not substitute for executing a scheduled
+  task against live source data.
+- Usage analytics reports month coverage and missing months, charts ridership
+  and e-bike share separately, and labels inventory movement as an activity
+  proxy rather than completed trips. Full-season comparisons still require
+  loading and validating additional archive months.
+- Collector tests verify that raw acquisition does not connect to PostgreSQL
+  and that the publisher reconnects and invokes archive replay. Prometheus rule
+  tests cover missing/stale station-status metrics, delayed publication,
+  threshold timing and recovery. The analytical SQL fixture also verifies
+  current-day inventory activity and monthly growth. These checks passed on
+  this tree; they do not replace a sustained production outage or full-day SLO
+  measurement.
+- The isolated Airflow application task ran `analytics_dbt_dag`: eight dbt
+  models and nine data tests passed, then the task succeeded. The task image
+  used dbt Core 1.12.8, passed `pip check`, and registered all six expected DAGs
+  with no import errors. This verifies the task runtime against an empty local
+  PostgreSQL fixture, not a scheduled organizer-data backfill.
+
+## Dashboard usability and historical coverage
+
+- The live board supports station-name search, state filters, and an explicit
+  option to inspect stale observations. Platform Health counts fresh empty and
+  full stations. The rainfall chart preserves missing values.
+- Usage Analytics shows monthly volume and electric-bike share side by side.
+  Gaps within the published date range appear as gaps in the share chart.
+- The isolated warehouse serves 9,841,693 trips across January–April 2026.
+  Spark read 9,841,959 rows, with 266 outside the reporting period and zero
+  rejected or duplicate ride IDs. All ten source archives were retained.
+
+- The demand and rebalancing pages summarize peak station demand, route
+  volume, comparable rain groups and suggested transfers. Platform Health
+  compares current status-snapshot age and 24-hour publication P95 with their
+  SLOs. Grafana plots the same P95 against its 10-second target.

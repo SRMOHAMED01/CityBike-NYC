@@ -26,8 +26,8 @@ def operations():
     fresh = frame.loc[~frame["stale"].astype(bool)]
     columns = st.columns(4)
     columns[0].metric("Stations tracked", len(frame))
-    columns[1].metric("Empty", int(fresh["state"].isin(["Empty", "Empty and full"]).sum()))
-    columns[2].metric("Full", int(fresh["state"].isin(["Full", "Empty and full"]).sum()))
+    columns[1].metric("Empty now", int(fresh["state"].isin(["Empty", "Empty and full"]).sum()))
+    columns[2].metric("Full now", int(fresh["state"].isin(["Full", "Empty and full"]).sum()))
     columns[3].metric("Stale or missing", len(frame) - len(fresh))
     if frame.empty:
         st.info("Waiting for the first GBFS station and region snapshots.")
@@ -37,10 +37,25 @@ def operations():
     inventory[1].metric("Known e-bikes", int(fresh["ebikes"].sum()))
     inventory[2].metric("Available docks", int(fresh["docks"].sum()))
 
-    statuses = st.multiselect("State", sorted(frame["state"].unique()))
+    st.subheader("Find a station")
+    search, state_filter = st.columns(2)
+    name = search.text_input("Station name", placeholder="Search by name").strip()
+    statuses = state_filter.multiselect("Station state", sorted(fresh["state"].unique()))
+    include_stale = st.checkbox("Include stale or missing observations")
+    if not include_stale:
+        frame = fresh
+    if name:
+        frame = frame[frame["name"].str.contains(name, case=False, regex=False, na=False)]
     if statuses:
-        frame = frame[frame["state"].isin(statuses)]
-    frame.loc[frame["stale"], "observed_minutes"] = None
+        frame = frame[~frame["stale"] & frame["state"].isin(statuses)]
+    if frame.empty:
+        st.info("No stations match these filters.")
+        return
+    frame = frame.assign(
+        state=frame["state"].mask(frame["stale"], "Stale or missing"),
+        observed_minutes=frame["observed_minutes"].mask(frame["stale"]),
+    )
+    st.caption(f"{len(frame):,} matching stations · refreshes every 30 seconds")
     mapped = frame.dropna(subset=["lat", "lon"])
     if not mapped.empty:
         st.map(mapped, latitude="lat", longitude="lon")
@@ -49,7 +64,12 @@ def operations():
         frame[["name", "region", "state", "bikes", "docks", "observed_minutes",
                "stale", "last_reported", "acquired_at"]],
         hide_index=True,
-        column_config={"observed_minutes": "Observed state (min)", "stale": "Stale"},
+        column_config={
+            "name": "Station", "region": "Region", "state": "Current state",
+            "bikes": "Last reported bikes", "docks": "Last reported docks",
+            "observed_minutes": st.column_config.NumberColumn("Observed duration (min)", format="%.1f"),
+            "stale": "Stale", "last_reported": "Station reported", "acquired_at": "Collected",
+        },
     )
 
 

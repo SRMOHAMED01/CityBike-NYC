@@ -10,6 +10,11 @@ jobs:
       - run: docker compose -f compose.yaml -f compose.airflow.yaml -f compose.monitoring.yaml --profile orchestration --profile monitoring config --quiet
       - run: docker compose build collector
       - run: docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration build airflow-scheduler
+      - name: Verify isolated Airflow task environment
+        run: |
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler /home/airflow/citiflow-task/bin/python -m pip check
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler /home/airflow/citiflow-task/bin/python -c "import google.cloud.storage, psycopg, pydantic"
+          docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration run --rm --no-deps airflow-scheduler /home/airflow/citiflow-task/bin/dbt parse --project-dir /opt/citiflow/dbt --profiles-dir /opt/citiflow/dbt
       - name: Verify all DAGs import
         run: |
           docker compose -f compose.yaml -f compose.airflow.yaml --profile orchestration up -d --wait airflow-db

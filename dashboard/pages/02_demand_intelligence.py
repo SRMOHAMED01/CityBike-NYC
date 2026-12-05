@@ -21,9 +21,17 @@ else:
     selected = read_model("""
         SELECT weekday, hour, departures_per_hour, arrivals_per_hour, sample_hours
         FROM gold.demand_patterns WHERE station_key = %s ORDER BY weekday, hour
-    """, (station,))
+    """, (station,), timeout_seconds=35)
     metric = st.radio("Hourly profile", ["Departures", "Arrivals"], horizontal=True)
-    heatmap = selected.pivot(index="weekday", columns="hour", values=f"{metric.lower()}_per_hour")
+    rate = f"{metric.lower()}_per_hour"
+    if not selected.empty:
+        peak = selected.loc[selected[rate].astype(float).idxmax()]
+        peak_rate, peak_time, sample = st.columns(3)
+        peak_rate.metric(f"Peak average {metric.lower()} per hour", f"{peak[rate]:,.1f}")
+        weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][int(peak["weekday"]) - 1]
+        peak_time.metric("Peak time in New York", f"{weekday} {int(peak['hour']):02d}:00")
+        sample.metric("Historical hours at peak", int(peak["sample_hours"]))
+    heatmap = selected.pivot(index="weekday", columns="hour", values=rate)
     heatmap = heatmap.reindex(index=range(1, 8), columns=range(24)).astype(float)
     figure = go.Figure(go.Heatmap(
         z=heatmap.to_numpy(), x=list(heatmap.columns),
@@ -37,9 +45,16 @@ else:
     st.caption("Weekdays use ISO numbering, Monday as 1. Rates include zero-trip hours on observed station days.")
 
 st.subheader("Busiest directional routes")
-st.dataframe(read_model("SELECT * FROM gold.busiest_routes ORDER BY trips DESC, origin_id, destination_id LIMIT 50"),
-             hide_index=True)
+routes = read_model("SELECT * FROM gold.busiest_routes ORDER BY trips DESC, origin_id, destination_id LIMIT 50")
+if not routes.empty:
+    top = routes.iloc[0]
+    st.metric("Trips on the busiest route", f"{top['trips']:,}",
+              help=f"Station {top['origin_id']} to station {top['destination_id']}")
+st.dataframe(routes, hide_index=True)
 
 st.subheader("Rain and departures")
 st.caption("Compares observed NYC hours by weekday and time. Associations may reflect other factors.")
-st.dataframe(read_model("SELECT * FROM gold.weather_impact ORDER BY weekday, hour"), hide_index=True)
+weather = read_model("SELECT * FROM gold.weather_impact ORDER BY weekday, hour")
+comparable = weather[(weather["rainy_hours"] > 0) & (weather["dry_hours"] > 0)]
+st.metric("Comparable weekday–hour groups", len(comparable))
+st.dataframe(weather, hide_index=True)

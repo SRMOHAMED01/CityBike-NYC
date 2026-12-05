@@ -28,7 +28,7 @@ docker compose run --rm -v "${tripKey}:/run/secrets/gcs.json:ro" -e GOOGLE_APPLI
 
 ## Design
 
-[Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Decisions](docs/ADR.md) · [Data model](docs/DATA_MODEL.md) · [Contracts](docs/DATA_CONTRACTS.md) · [Business rules](docs/BUSINESS_RULES.md)
+[Jury presentation](docs/JURY_PRESENTATION.md) · [Requirements](docs/REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Decisions](docs/ADR.md) · [Data model](docs/DATA_MODEL.md) · [Contracts](docs/DATA_CONTRACTS.md) · [Business rules](docs/BUSINESS_RULES.md)
 
 ## Weather
 

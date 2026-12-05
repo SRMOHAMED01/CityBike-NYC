@@ -215,6 +215,14 @@ SELECT endpoint, count(*) AS processed_snapshots, max(acquired_at) AS last_acqui
            AS processing_p95_seconds_24h
 FROM bronze.gbfs_load GROUP BY endpoint;
 
+CREATE OR REPLACE VIEW gold.gbfs_hourly_activity AS
+SELECT date_trunc('hour', acquired_at, 'UTC') AS hour_utc, endpoint,
+       count(*)::bigint AS processed_snapshots,
+       sum(accepted)::bigint AS accepted_rows, sum(rejected)::bigint AS rejected_rows
+FROM bronze.gbfs_load
+WHERE acquired_at >= now() - interval '24 hours'
+GROUP BY 1, 2;
+
 CREATE OR REPLACE VIEW gold.trip_archive_quality AS
 SELECT bucket, object_name, generation, loaded_at, rows_read, rows_inserted, rows_rejected,
        rows_read - rows_inserted - rows_rejected AS duplicate_ride_ids,
@@ -268,15 +276,22 @@ FROM daily;
 
 CREATE OR REPLACE VIEW gold.rebalancing AS
 WITH forecast AS (
-    SELECT board.station_id, board.name, board.lat, board.lon, board.bikes, board.docks,
-           board.bikes + demand.arrivals_per_hour - demand.departures_per_hour AS projected_bikes
-    FROM gold.live_board board
-    JOIN gold.demand_patterns demand ON demand.station_key = board.station_id
+    SELECT station.station_id, station.name, station.lat, station.lon, status.bikes, status.docks,
+           status.bikes + demand.arrivals_per_hour - demand.departures_per_hour AS projected_bikes
+    FROM silver.station station
+    JOIN silver.region region USING (region_id)
+    JOIN LATERAL (
+        SELECT bikes, docks, last_reported, installed, renting, accepts_returns
+        FROM silver.station_status
+        WHERE station_id = station.station_id AND acquired_at >= now() - interval '3 minutes'
+        ORDER BY acquired_at DESC LIMIT 1
+    ) status ON true
+    JOIN gold.demand_patterns demand ON demand.station_key = station.station_id
        AND demand.hour = extract(hour FROM now() AT TIME ZONE 'America/New_York')
        AND demand.weekday = extract(isodow FROM now() AT TIME ZONE 'America/New_York')
-    JOIN silver.station_status status
-      ON status.station_id = board.station_id AND status.acquired_at = board.acquired_at
-    WHERE NOT board.stale AND status.installed AND status.renting AND status.accepts_returns
+    WHERE region.name IN ('NYC District', 'Bronx')
+      AND status.last_reported >= now() - interval '3 minutes'
+      AND status.installed AND status.renting AND status.accepts_returns
 ),
 pairs AS (
     SELECT donor.station_id AS donor_id, donor.name AS donor,

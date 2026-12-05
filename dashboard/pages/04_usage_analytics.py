@@ -1,3 +1,5 @@
+import pandas as pd
+import plotly.express as px
 import streamlit as st
 
 from components import show_data_mode
@@ -10,11 +12,42 @@ usage = read_model("SELECT * FROM gold.monthly_usage ORDER BY month")
 if usage.empty:
     st.info("Load a historical trip archive to view usage.")
 else:
-    st.line_chart(usage, x="month", y=["trips", "electric_trips", "classic_trips"])
+    # PostgreSQL NUMERIC values arrive as Decimal; normalize chart fields to numeric floats.
+    usage["electric_share"] = pd.to_numeric(usage["electric_share"], errors="coerce").astype(float)
+    usage["monthly_growth"] = pd.to_numeric(usage["monthly_growth"], errors="coerce").astype(float)
+    months = pd.to_datetime(usage["month"]).dt.to_period("M")
+    complete_range = pd.period_range(months.min(), months.max(), freq="M")
+    missing_months = complete_range.difference(pd.PeriodIndex(months))
+    st.caption(
+        f"Archive coverage: {months.min().strftime('%b %Y')}–{months.max().strftime('%b %Y')}; "
+        f"{months.nunique()} of {len(complete_range)} months present."
+    )
+    if len(missing_months):
+        st.warning("Missing archive months: " + ", ".join(str(month) for month in missing_months))
+    latest = usage.iloc[-1]
+    latest_month = pd.Timestamp(latest["month"]).strftime("%b %Y")
+    growth = latest["monthly_growth"]
+    trips_card, share_card = st.columns(2)
+    trips_card.metric(
+        f"Trips · {latest_month}", f"{latest['trips']:,}",
+        delta=f"{growth:.1%} vs prior month" if pd.notna(growth) else None,
+    )
+    share_card.metric("E-bike share · latest month", f"{latest['electric_share']:.1%}")
+    trips_chart, share_chart = st.columns(2)
+    trips_chart.subheader("Monthly trips")
+    trips_chart.bar_chart(usage, x="month", y="trips")
+    share_chart.subheader("E-bike share")
+    share = usage.assign(month=months.dt.to_timestamp()).set_index("month")
+    share = share.reindex(complete_range.to_timestamp()).rename_axis("month").reset_index()
+    share_figure = px.line(share, x="month", y="electric_share", markers=True,
+                           labels={"month": "Month", "electric_share": "E-bike share"})
+    share_figure.update_yaxes(tickformat=".0%", rangemode="tozero")
+    share_chart.plotly_chart(share_figure)
     st.dataframe(usage, hide_index=True,
-                 column_config={"electric_share": st.column_config.NumberColumn(format="percent"),
+                 column_config={"month": st.column_config.DateColumn(format="MMM YYYY"),
+                                "electric_share": st.column_config.NumberColumn(format="percent"),
                                 "monthly_growth": st.column_config.NumberColumn(format="percent")})
-    st.caption("Totals reflect loaded archives. The current date has no completed-trip count in GBFS.")
+    st.caption("Trip totals come from loaded archives. GBFS inventory changes are not completed-trip counts.")
 
 st.subheader("Observed activity today")
 activity = read_model("SELECT * FROM gold.today_inventory_activity").iloc[0]

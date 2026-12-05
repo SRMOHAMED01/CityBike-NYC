@@ -68,6 +68,21 @@
           "legendFormat": "{{endpoint}}"
         }
       ]
+    },
+    {
+      "id": 4,
+      "title": "Station status publication P95 · 24 h (seconds)",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 24, "w": 24, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "citiflow-prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "citiflow_gbfs_processing_p95_seconds_24h{endpoint=\"station_status\"}",
+          "legendFormat": "Measured P95"
+        },
+        {"refId": "B", "expr": "vector(10)", "legendFormat": "SLO · 10 s"}
+      ]
     }
   ]
 }

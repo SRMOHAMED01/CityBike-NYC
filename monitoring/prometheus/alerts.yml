@@ -7,3 +7,6 @@ groups:
       - alert: CitiFlowStationStatusLate
         expr: (time() - citiflow_gbfs_last_acquired_timestamp_seconds{endpoint="station_status"} > 180) or absent(citiflow_gbfs_last_acquired_timestamp_seconds{endpoint="station_status"})
         for: 2m
+      - alert: CitiFlowGBFSPublicationSlow
+        expr: citiflow_gbfs_processing_p95_seconds_24h > 10
+        for: 5m

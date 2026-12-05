@@ -34,3 +34,27 @@ tests:
       - eval_time: 6m
         alertname: CitiFlowStationStatusLate
         exp_alerts: []
+  - interval: 30s
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: CitiFlowStationStatusLate
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: CitiFlowStationStatusLate
+        exp_alerts:
+          - exp_labels: {endpoint: station_status}
+  - interval: 1m
+    input_series:
+      - series: 'citiflow_gbfs_processing_p95_seconds_24h{endpoint="station_status"}'
+        values: '8 12 12 12 12 12 12 8'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CitiFlowGBFSPublicationSlow
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: CitiFlowGBFSPublicationSlow
+        exp_alerts:
+          - exp_labels: {endpoint: station_status}
+      - eval_time: 7m
+        alertname: CitiFlowGBFSPublicationSlow
+        exp_alerts: []
